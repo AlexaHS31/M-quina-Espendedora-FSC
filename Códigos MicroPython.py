@@ -1,18 +1,17 @@
 #7 SEGMENTOS
 
-# Test de display 7 segmentos - Raspberry Pi Pico W
-# Segmentos:  a=GP0  b=GP1  c=GP2  d=GP3
+#Segmentos:  a=GP0  b=GP1  c=GP2  d=GP3
 #             e=GP4  f=GP5  g=GP6
-# Cátodo común: COM → GND
+#Es un cátodo común: COM → GND
 
 from machine import Pin
 from time import sleep
 
-# Pines para cada segmento (a, b, c, d, e, f, g)
+#Pines para cada segmento (a, b, c, d, e, f, g)
 segmentos = [Pin(i, Pin.OUT) for i in range(7)]
 
-# Qué segmentos encender para cada dígito (0-9)
-# Orden: a  b  c  d  e  f  g
+#Qué segmentos encender para cada dígito (0-9)
+#Orden: a  b  c  d  e  f  g
 digitos = [
     [1, 1, 1, 1, 1, 1, 0],  # 0
     [0, 1, 1, 0, 0, 0, 0],  # 1
@@ -47,11 +46,11 @@ from time import sleep
 servo = PWM(Pin(16), freq=50)
 
 while True:
-    servo.duty_u16(1640)   # 0 grados
+    servo.duty_u16(1640)   #0 grados
     sleep(1)
-    servo.duty_u16(4915)   # 90 grados
+    servo.duty_u16(4915)   #90 grados
     sleep(1)
-    servo.duty_u16(8190)   # 180 grados
+    servo.duty_u16(8190)   #180 grados
     sleep(1)
 
 
@@ -61,11 +60,11 @@ from machine import ADC, Pin
 import time
 
 pot = ADC(Pin(26))
-productos = ["Laptop", "Tablet", "Celular"]
+productos = ["Doritos", "Gomitas", "Chicles"]
 
 while True:
     valor = pot.read_u16()
-    # Dividimos el rango ADC en 3 partes
+    #Dividimos el rango en 3 partes para seleccionar un producto
     if valor < 21845:      # ~1/3 de 65535
         producto = productos[0]
     elif valor < 43690:    # ~2/3 de 65535
