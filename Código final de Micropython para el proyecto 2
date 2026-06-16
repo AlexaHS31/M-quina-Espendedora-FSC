@@ -1,0 +1,153 @@
+from machine import ADC, Pin, PWM
+import time, json, network, socket
+
+# ── Pines ─────────────────────────────────────────────────────────────────────
+pot   = ADC(Pin(28))
+btn   = Pin(18, Pin.IN, Pin.PULL_UP)
+servo = PWM(Pin(16)); servo.freq(50)
+
+segs = [
+    Pin(4, Pin.OUT),   # a
+    Pin(7, Pin.OUT),   # b
+    Pin(5, Pin.OUT),   # c
+    Pin(1, Pin.OUT),   # d
+    Pin(3, Pin.OUT),   # e
+    Pin(2, Pin.OUT),   # f
+    Pin(0, Pin.OUT),   # g
+]
+
+led_verde = Pin(14, Pin.OUT)
+led_rojo  = Pin(15, Pin.OUT)
+led_azul  = Pin(12, Pin.OUT)
+
+# ── Datos ─────────────────────────────────────────────────────────────────────
+stock         = [5, 9, 3]
+ventas        = [0, 0, 0]
+mantenimiento = False
+
+DIGITS = {
+    0:(1,1,1,1,1,1,0), 1:(0,1,1,0,0,0,0), 2:(1,1,0,1,1,0,1),
+    3:(1,1,1,1,0,0,1), 4:(0,1,1,0,0,1,1), 5:(1,0,1,1,0,1,1),
+    6:(1,0,1,1,1,1,1), 7:(1,1,1,0,0,0,0), 8:(1,1,1,1,1,1,1),
+    9:(1,1,1,1,0,1,1)
+}
+
+# ── Funciones hardware ────────────────────────────────────────────────────────
+def mostrar(n):
+    for s, v in zip(segs, DIGITS[max(0, min(9, n))]): s.value(v)
+
+def servo_angulo(a):
+    servo.duty_u16(int(1638 + (8192 - 1638) * a / 180))
+
+def actualizar_leds(p):
+    led_verde.value(stock[p] > 0)
+    led_rojo.value(stock[p] == 0)
+
+def producto():
+    v = pot.read_u16()
+    return 2 if v < 21845 else 1 if v < 43690 else 0
+
+# ── WiFi ──────────────────────────────────────────────────────────────────────
+def conectar_wifi():
+    wlan = network.WLAN(network.STA_IF)
+    wlan.active(True)
+    wlan.connect("iPhone de Ale", "Alexa310805")
+    print("Conectando a WiFi", end="")
+    for _ in range(40):
+        if wlan.isconnected():
+            break
+        print(".", end="")
+        time.sleep(0.5)
+    if wlan.isconnected():
+        ip = wlan.ifconfig()[0]
+        print("\nIP:", ip)
+        return ip
+    else:
+        print("\nFallo WiFi")
+        return None
+
+# ── Servidor HTTP ─────────────────────────────────────────────────────────────
+def iniciar_servidor():
+    addr = socket.getaddrinfo("0.0.0.0", 80)[0][-1]
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(addr)
+    srv.listen(3)
+    srv.setblocking(False)
+    return srv
+
+def manejar_http(srv):
+    global mantenimiento
+    try:
+        conn, _ = srv.accept()
+        conn.settimeout(2)
+        try:
+            req = b""
+            while True:
+                try:
+                    chunk = conn.recv(256)
+                    if not chunk: break
+                    req += chunk
+                    if b"\r\n\r\n" in req: break
+                except: break
+            req = req.decode("utf-8", "ignore")
+
+            if   "GET /on"     in req: mantenimiento = True;  body = '{"ok":true}'
+            elif "GET /off"    in req: mantenimiento = False; body = '{"ok":true}'
+            elif "GET /status" in req:
+                body = json.dumps({
+                    "stock": stock,
+                    "ventas": ventas,
+                    "mantenimiento": mantenimiento
+                })
+            else: body = '{"error":"ruta desconocida"}'
+
+            resp = ("HTTP/1.1 200 OK\r\n"
+                    "Content-Type: application/json\r\n"
+                    "Access-Control-Allow-Origin: *\r\n"
+                    "Connection: close\r\n\r\n" + body)
+            conn.send(resp.encode())
+        except:
+            pass
+        finally:
+            conn.close()
+    except:
+        pass  # Sin conexión pendiente
+
+# ── Inicio ────────────────────────────────────────────────────────────────────
+servo_angulo(0)
+for s in segs: s.value(0)
+led_azul.value(0); led_verde.value(0); led_rojo.value(0)
+
+conectar_wifi()
+srv = iniciar_servidor()
+prev = btn.value()
+
+# ── Loop principal ────────────────────────────────────────────────────────────
+while True:
+    manejar_http(srv)
+
+    if mantenimiento:
+        led_azul.value(1)
+        for s in segs: s.value(0)
+        led_verde.value(0)
+        led_rojo.value(0)
+    else:
+        led_azul.value(0)
+        p = producto()
+        mostrar(stock[p])
+        actualizar_leds(p)
+
+        b = btn.value()
+        if b == 0 and prev == 1 and stock[p] > 0:
+            stock[p] -= 1
+            ventas[p] += 1
+            mostrar(stock[p])
+            actualizar_leds(p)
+            servo_angulo(90)
+            time.sleep(3)
+            servo_angulo(0)
+
+        prev = b
+
+    time.sleep(0.05)
